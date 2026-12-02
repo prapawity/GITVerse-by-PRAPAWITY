@@ -11,6 +11,13 @@ updates:
       # JS API for it yet. Remove once typescript-eslint lists TypeScript 7 in its peer range.
       - dependency-name: typescript
         versions: ['>=6.1.0']
+      # Tailwind 4 needs a migration (@tailwindcss/postcss, CSS-first @theme config, renamed
+      # utilities) and a visual check of every theme. Remove when that migration is planned.
+      - dependency-name: tailwindcss
+        versions: ['>=4.0.0']
+      # Major releases of the Electron build plugin change its config API; upgrade them by hand.
+      - dependency-name: vite-plugin-electron
+        versions: ['>=2.0.0']
   - package-ecosystem: github-actions
     directory: /
     target-branch: develop
