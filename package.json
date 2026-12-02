@@ -83,6 +83,7 @@
     "@github/copilot-sdk": {
       "zod": "$zod"
     },
-    "minimatch@>=7 <11.0.1": "^11.0.5"
+    "minimatch@>=7 <11.0.1": "^11.0.5",
+    "tar": "^8.0.5"
   }
 }
