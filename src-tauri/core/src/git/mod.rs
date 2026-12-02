@@ -12,6 +12,7 @@ mod log;
 mod manage;
 mod misc;
 mod op_state;
+mod power;
 mod push;
 mod reflog;
 mod refs;
@@ -39,6 +40,7 @@ pub use log::{
 pub use manage::*;
 pub use misc::*;
 pub use op_state::{op_state, OpKind, OpState};
+pub use power::*;
 pub use push::{push_branch, push_info, AuthKind, PushAuth, PushInfo, PushOptions};
 pub use reflog::{reflog, ReflogEntry};
 pub use refs::{refs, stash_entries, RefList, StashRef};

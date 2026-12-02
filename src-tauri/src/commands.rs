@@ -150,6 +150,11 @@ pub const PORTED: &[&str] = &[
     "stashFileDiff",
     "stashFileAt",
     "rebasePreview",
+    "rebaseInteractive",
+    "shallowInfo",
+    "deepen",
+    "bisectState",
+    "bisectAction",
     "fileBlobAt",
     "workingFileBlob",
     "worktreeAdd",
@@ -365,7 +370,23 @@ pub async fn git_call(
         "stashDiff" => json(git::stash_diff(&git, &a.repo()?, a.str(1)?).await?),
         "reset" => json(git::reset(&git, &a.repo()?, a.str(1)?, a.parse(2)?).await?),
         "cherryPick" => json(git::cherry_pick(&git, &a.repo()?, a.str(1)?).await?),
-        "revert" => json(git::revert(&git, &a.repo()?, a.str(1)?).await?),
+        "revert" => json(git::revert(&git, &a.repo()?, a.str(1)?, a.parse_or_default(2)?).await?),
+        "shallowInfo" => json(git::shallow_info(&git, &a.repo()?).await?),
+        "deepen" => json(git::deepen(&git, &a.repo()?, a.parse_or_default(1)?).await?),
+        "bisectState" => json(git::bisect_state(&git, &a.repo()?).await?),
+        "bisectAction" => json(
+            git::bisect_action(&git, &a.repo()?, a.parse(1)?, a.opt_str(2), a.opt_str(3)).await?,
+        ),
+        "rebaseInteractive" => json(
+            git::rebase_interactive(
+                &git,
+                &a.repo()?,
+                a.str(1)?,
+                a.str(2)?,
+                &a.parse::<Vec<git::RebaseStep>>(3)?,
+            )
+            .await?,
+        ),
         "rebaseOnto" => json(git::rebase_onto(&git, &a.repo()?, a.str(1)?).await?),
         "merge" => json(
             git::merge(

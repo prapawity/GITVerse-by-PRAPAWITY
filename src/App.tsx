@@ -73,6 +73,8 @@ import { locateRef, openRef, registerLocator } from './lib/refActions';
 import { AgentCheckpoints } from './components/AgentCheckpoints';
 import { RecoveryPanel } from './components/RecoveryPanel';
 import { RebasePreview } from './components/RebasePreview';
+import { BisectBar } from './components/BisectBar';
+import { useBisect } from './lib/bisect';
 import { WorkspaceInspectionPanel } from './components/WorkspaceInspectionPanel';
 import type { ScanProgress, ScanResult } from './shared/repositoryScan';
 import type { StashRef } from './shared/types';
@@ -433,6 +435,7 @@ export default function App() {
     !branch && graph.rows.some((row) => row.commit.refs.some((ref) => ref.kind === 'head' && ref.current));
   const current =
     branch ?? (operation?.head && operation.head !== 'HEAD' ? operation.head : detached ? 'Detached HEAD' : '—');
+  const bisecting = useBisect((s) => s.repo === repoPath && !!s.state);
   const dis = !repoPath;
 
   const openFileAt = async (hash: string, path: string) => {
@@ -1704,7 +1707,7 @@ export default function App() {
                   operation
                     ? 'Finish the current Git operation first'
                     : selectedHash
-                      ? 'Plan a rebase onto the selected commit'
+                      ? 'Interactive rebase of the commits after the selected one'
                       : 'Select a commit to plan a rebase'
                 }
               >
@@ -1814,7 +1817,8 @@ export default function App() {
             </div>
           </header>
           <ActivityBar />
-          {detached && !operation && !loading && (
+          {!loading && <BisectBar />}
+          {detached && !operation && !loading && !bisecting && (
             <div role="status" className="border-b border-warning/25 bg-warning/10 px-5 py-2 text-sm text-warning">
               Detached HEAD: a commit is checked out without a branch. Double-click a local branch in the sidebar to
               check it out, or create a branch from this commit.

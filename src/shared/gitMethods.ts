@@ -100,6 +100,11 @@ export const GIT_METHODS = [
   'workingDiff',
   'commitFiles',
   'worktreeAddBranch',
+  'shallowInfo',
+  'deepen',
+  'bisectState',
+  'bisectAction',
+  'rebaseInteractive',
 ] as const;
 
 export type GitMethodName = (typeof GIT_METHODS)[number];
