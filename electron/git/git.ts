@@ -1,6 +1,6 @@
 import { execFile, spawn } from 'node:child_process';
 import { constants as fsConstants } from 'node:fs';
-import { access, lstat, mkdtemp, open, readFile, realpath, rename, rm, writeFile } from 'node:fs/promises';
+import { access, lstat, mkdir, mkdtemp, open, readFile, realpath, rename, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
@@ -149,7 +149,8 @@ async function git(cwd: string, args: string[], env?: Record<string, string>): P
     const { stdout } = await run('git', [...config, ...args], {
       cwd,
       maxBuffer: 256 * 1024 * 1024,
-      env: env ? { ...process.env, ...env } : process.env,
+      // never block on a credential prompt the user cannot see (same as the Rust runner)
+      env: { ...process.env, GIT_TERMINAL_PROMPT: '0', ...env },
     });
     return stdout;
   } catch (e: any) {
@@ -160,7 +161,11 @@ async function git(cwd: string, args: string[], env?: Record<string, string>): P
 
 async function gitWithInput(cwd: string, args: string[], input: string): Promise<string> {
   return new Promise((resolve, reject) => {
-    const child = spawn('git', args, { cwd, env: process.env, stdio: ['pipe', 'pipe', 'pipe'] });
+    const child = spawn('git', args, {
+      cwd,
+      env: { ...process.env, GIT_TERMINAL_PROMPT: '0' },
+      stdio: ['pipe', 'pipe', 'pipe'],
+    });
     let stdout = '';
     let stderr = '';
     child.stdout.setEncoding('utf8');
@@ -1321,10 +1326,17 @@ export async function stashFileAt(cwd: string, id: string, filePath: string): Pr
   if (!file || file.status === 'D') throw new Error('This file is not available in the selected stash.');
   return git(cwd, ['show', `${detail.hash}${file.untracked ? '^3' : ''}:${file.path}`]);
 }
-export const revert = (cwd: string, hash: string) => (
-  assertNotOption('commit', hash),
-  git(cwd, ['revert', '--no-edit', hash])
-);
+/** A merge commit needs `mainline`: the 1-based parent whose line is kept (1 = the branch it was merged into). */
+export async function revert(cwd: string, hash: string, mainline: number | null = null) {
+  assertNotOption('commit', hash);
+  const parents = (await git(cwd, ['rev-list', '--parents', '-n', '1', hash, '--'])).trim().split(' ').length - 1;
+  if (parents < 2) return git(cwd, ['revert', '--no-edit', hash]);
+  if (mainline === null || mainline === undefined)
+    throw new Error('This is a merge commit. Choose which parent line to keep.');
+  if (!Number.isInteger(mainline) || mainline < 1 || mainline > parents)
+    throw new Error('Choose a valid parent for the merge commit.');
+  return git(cwd, ['revert', '--no-edit', '-m', String(mainline), hash]);
+}
 export const rebaseOnto = (cwd: string, hash: string) => (assertNotOption('commit', hash), git(cwd, ['rebase', hash]));
 export async function rebasePreview(cwd: string, base: string) {
   if (typeof base !== 'string' || !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/i.test(base))
@@ -2216,4 +2228,134 @@ export async function worktreeAddBranch(cwd: string, wtPath: string, branch: str
     throw new Error(`Base "${base}" was not found.`);
   });
   return git(cwd, ['worktree', 'add', '-b', branch, wtPath, base]);
+}
+
+// ---- shallow clones ----
+export async function shallowInfo(cwd: string) {
+  return { shallow: (await git(cwd, ['rev-parse', '--is-shallow-repository'])).trim() === 'true' };
+}
+/** `depth` = fetch that many more commits of history; null = fetch all of it. */
+export async function deepen(cwd: string, depth: number | null) {
+  if (depth !== null && (!Number.isInteger(depth) || depth < 1 || depth > 1_000_000))
+    throw new Error('Enter a whole number of commits.');
+  if (!(await shallowInfo(cwd)).shallow) throw new Error('This repository already has its full history.');
+  return git(cwd, ['fetch', depth === null ? '--unshallow' : `--deepen=${depth}`]);
+}
+
+// ---- bisect ----
+const gitPath = async (cwd: string, name: string) =>
+  path.resolve(cwd, (await git(cwd, ['rev-parse', '--git-path', name])).trim());
+
+export type BisectState = {
+  bad: string | null;
+  good: string[];
+  skipped: string[];
+  current: string;
+  /** Commits that may still be the first bad one (null until one good and one bad are known). */
+  remaining: number | null;
+  /** The first bad commit, once Git has narrowed it down. */
+  culprit: string | null;
+};
+
+export async function bisectState(cwd: string): Promise<BisectState | null> {
+  if (!(await exists(await gitPath(cwd, 'BISECT_START')))) return null;
+  let bad: string | null = null;
+  const good: string[] = [];
+  const skipped: string[] = [];
+  for (const line of (await git(cwd, ['for-each-ref', '--format=%(refname) %(objectname)', 'refs/bisect/'])).split(
+    '\n',
+  )) {
+    const [ref, hash] = line.split(' ');
+    if (ref === 'refs/bisect/bad') bad = hash;
+    else if (ref?.startsWith('refs/bisect/good-')) good.push(hash);
+    else if (ref?.startsWith('refs/bisect/skip-')) skipped.push(hash);
+  }
+  const current = (await git(cwd, ['rev-parse', 'HEAD'])).trim();
+  let remaining: number | null = null;
+  let culprit: string | null = null;
+  if (bad && good.length) {
+    const left = (await git(cwd, ['rev-list', bad, '--not', ...good, '--'])).split('\n').filter(Boolean);
+    const open = left.filter((hash) => !skipped.includes(hash));
+    remaining = open.length;
+    if (left.length === 1) culprit = left[0];
+  }
+  return { bad, good, skipped, current, remaining, culprit };
+}
+
+export async function bisectAction(
+  cwd: string,
+  action: 'start' | 'good' | 'bad' | 'skip' | 'reset',
+  first: string | null = null,
+  second: string | null = null,
+) {
+  if (action === 'reset') return git(cwd, ['bisect', 'reset']);
+  const active = await bisectState(cwd);
+  if (action === 'start') {
+    assertNotOption('commit', first);
+    assertNotOption('commit', second);
+    if (active) throw new Error('A bisect is already in progress.');
+    if (await opState(cwd)) throw new Error('Finish the current Git operation first.');
+    return git(cwd, ['bisect', 'start', first, second, '--']);
+  }
+  if (!['good', 'bad', 'skip'].includes(action)) throw new Error('Unknown bisect action.');
+  if (!active) throw new Error('No bisect is in progress.');
+  if (first !== null) assertNotOption('commit', first);
+  return git(cwd, ['bisect', action, ...(first === null ? [] : [first])]);
+}
+
+// ---- interactive rebase ----
+export type RebaseStep = { hash: string; action: 'pick' | 'reword' | 'squash' | 'fixup' | 'drop'; message?: string };
+const REBASE_ACTIONS = ['pick', 'reword', 'squash', 'fixup', 'drop'];
+const shellQuote = (value: string) => `'${value.split(path.sep).join('/').replace(/'/g, `'\\''`)}'`;
+
+/**
+ * Run the plan made in the rebase planner. The range is checked again so a plan made for another
+ * HEAD never runs. Reword uses `exec git commit --amend -F <file>`, so no editor is ever opened.
+ */
+export async function rebaseInteractive(cwd: string, base: string, head: string, steps: RebaseStep[]) {
+  const plan = await rebasePreview(cwd, base);
+  if (plan.head !== head) throw new Error('The branch changed since the plan was made. Review it again.');
+  if (
+    !Array.isArray(steps) ||
+    steps.length !== plan.commits.length ||
+    new Set(steps.map((step) => step?.hash)).size !== steps.length ||
+    !steps.every((step) => plan.commits.some((commit) => commit.hash === step?.hash))
+  )
+    throw new Error('The plan must list every commit in the range exactly once.');
+  if (!steps.every((step) => REBASE_ACTIONS.includes(step.action))) throw new Error('Unknown rebase action.');
+  const kept = steps.filter((step) => step.action !== 'drop');
+  if (!kept.length || kept[0].action === 'squash' || kept[0].action === 'fixup')
+    throw new Error('Keep at least one commit, and start with Pick or Reword before Squash or Fixup.');
+  if (
+    steps.some(
+      (step) =>
+        step.action === 'reword' &&
+        (typeof step.message !== 'string' || !step.message.trim() || step.message.includes('\0')),
+    )
+  )
+    throw new Error('Enter a message for every reworded commit.');
+  const dir = await gitPath(cwd, 'gitverse-rebase');
+  await rm(dir, { recursive: true, force: true });
+  await mkdir(dir, { recursive: true });
+  const todo: string[] = [];
+  for (const [index, step] of steps.entries()) {
+    if (step.action !== 'reword') {
+      todo.push(`${step.action} ${step.hash}`);
+      continue;
+    }
+    const file = path.join(dir, `message-${index}`);
+    await writeFile(file, step.message!.trim() + '\n');
+    todo.push(
+      `pick ${step.hash}`,
+      `exec git commit --amend --allow-empty --no-verify --cleanup=whitespace -F ${shellQuote(file)}`,
+    );
+  }
+  const todoFile = path.join(dir, 'todo');
+  await writeFile(todoFile, todo.join('\n') + '\n');
+  const out = await git(cwd, ['rebase', '-i', '--no-autosquash', base], {
+    GIT_SEQUENCE_EDITOR: `cp ${shellQuote(todoFile)}`,
+    GIT_EDITOR: 'true',
+  });
+  if (!(await opState(cwd))) await rm(dir, { recursive: true, force: true });
+  return out;
 }

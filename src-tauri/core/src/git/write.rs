@@ -180,10 +180,45 @@ pub async fn cherry_pick(git: &GitRunner, cwd: &Path, hash: &str) -> Result<Stri
         .await
 }
 
-pub async fn revert(git: &GitRunner, cwd: &Path, hash: &str) -> Result<String> {
+/// A merge commit needs `mainline`: the 1-based parent whose line is kept (1 = the branch it was merged into).
+pub async fn revert(
+    git: &GitRunner,
+    cwd: &Path,
+    hash: &str,
+    mainline: Option<i64>,
+) -> Result<String> {
     super::not_option("commit", hash)?;
-    git.run(cwd, &["revert", "--no-edit", hash], RunOpts::default())
-        .await
+    let parents = git
+        .run(
+            cwd,
+            &["rev-list", "--parents", "-n", "1", hash, "--"],
+            RunOpts::default(),
+        )
+        .await?
+        .trim()
+        .split(' ')
+        .count()
+        - 1;
+    if parents < 2 {
+        return git
+            .run(cwd, &["revert", "--no-edit", hash], RunOpts::default())
+            .await;
+    }
+    let Some(mainline) = mainline else {
+        return Err(invalid(
+            "This is a merge commit. Choose which parent line to keep.",
+        ));
+    };
+    if mainline < 1 || mainline as usize > parents {
+        return Err(invalid("Choose a valid parent for the merge commit."));
+    }
+    let m = mainline.to_string();
+    git.run(
+        cwd,
+        &["revert", "--no-edit", "-m", &m, hash],
+        RunOpts::default(),
+    )
+    .await
 }
 
 pub async fn rebase_onto(git: &GitRunner, cwd: &Path, hash: &str) -> Result<String> {

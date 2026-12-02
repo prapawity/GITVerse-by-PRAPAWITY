@@ -1,12 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
 import { ArrowDown, ArrowUp, X } from 'lucide-react';
 import { desktopApi } from '../platform/api';
+import { useRepo } from '../store/repoStore';
+import { askConfirm } from './Dialogs';
 
 type Commit = { hash: string; subject: string };
 type Plan = { branch: string; head: string; base: string; upstream: string; commits: Commit[] };
-type Entry = Commit & { action: 'pick' | 'reword' | 'squash' | 'fixup' | 'drop' };
+type Entry = Commit & { action: 'pick' | 'reword' | 'squash' | 'fixup' | 'drop'; message: string };
 
-/** Read-only planner. It never starts or schedules a rebase. */
+/** Plan an interactive rebase of the unpublished commits after `base`, then run it. */
 export function RebasePreview({ repo, base, onClose }: { repo: string; base: string; onClose: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [plan, setPlan] = useState<Plan | null>(null);
@@ -20,7 +22,7 @@ export function RebasePreview({ repo, base, onClose }: { repo: string; base: str
       .then((result: Plan) => {
         if (!active) return;
         setPlan(result);
-        setEntries(result.commits.map((commit) => ({ ...commit, action: 'pick' })));
+        setEntries(result.commits.map((commit) => ({ ...commit, action: 'pick', message: commit.subject })));
       })
       .catch((err: Error) => {
         if (active) setError(String(err.message).replace(/^Error invoking remote method '[^']*': (Error: )?/, ''));
@@ -31,6 +33,25 @@ export function RebasePreview({ repo, base, onClose }: { repo: string; base: str
   }, [repo, base]);
   const firstIncluded = entries.find((entry) => entry.action !== 'drop');
   const invalid = !firstIncluded || firstIncluded.action === 'squash' || firstIncluded.action === 'fixup';
+  const missingMessage = entries.some((entry) => entry.action === 'reword' && !entry.message.trim());
+  const unchanged =
+    !!plan && entries.every((entry, index) => entry.action === 'pick' && entry.hash === plan.commits[index]?.hash);
+  const start = async () => {
+    if (!plan || invalid || missingMessage || unchanged) return;
+    const ok = await askConfirm(
+      'Start interactive rebase',
+      `Rewrite ${entries.length} commit${entries.length === 1 ? '' : 's'} on ${plan.branch}? New commits replace the old ones. If Git stops on a conflict, resolve it and continue from the conflict panel, or abort to go back.`,
+      { label: 'Start rebase', danger: true },
+    );
+    if (!ok) return;
+    onClose();
+    await useRepo.getState().exec(
+      'rebaseInteractive',
+      plan.base,
+      plan.head,
+      entries.map(({ hash, action, message }) => (action === 'reword' ? { hash, action, message } : { hash, action })),
+    );
+  };
   const move = (index: number, direction: number) =>
     setEntries((current) => {
       const next = [...current];
@@ -52,13 +73,13 @@ export function RebasePreview({ repo, base, onClose }: { repo: string; base: str
       <header className="glass-detail-header flex items-start gap-4 border-b border-surface p-5">
         <div className="min-w-0 flex-1">
           <h2 id="rebase-preview-title" className="text-lg font-semibold">
-            Interactive rebase preview
+            Interactive rebase
           </h2>
           <p className="mt-1 text-sm text-sub">
-            Explore a plan. Closing this window discards it; no Git operation is started.
+            Reorder, reword, combine or drop commits. Nothing changes until you start the rebase.
           </p>
         </div>
-        <button type="button" aria-label="Close rebase preview" onClick={onClose} className="btn-ghost p-2">
+        <button type="button" aria-label="Close interactive rebase" onClick={onClose} className="btn-ghost p-2">
           <X size={18} aria-hidden />
         </button>
       </header>
@@ -108,7 +129,9 @@ export function RebasePreview({ repo, base, onClose }: { repo: string; base: str
                   </select>
                   <div className="min-w-[160px] flex-1">
                     <span className="mr-2 font-mono text-xs text-accent">{entry.hash.slice(0, 7)}</span>
-                    <span className="break-words text-sm">{entry.subject}</span>
+                    <span className={`break-words text-sm ${entry.action === 'drop' ? 'text-sub line-through' : ''}`}>
+                      {entry.subject}
+                    </span>
                   </div>
                   <button
                     type="button"
@@ -128,6 +151,22 @@ export function RebasePreview({ repo, base, onClose }: { repo: string; base: str
                   >
                     <ArrowDown size={16} aria-hidden />
                   </button>
+                  {entry.action === 'reword' && (
+                    <textarea
+                      aria-label={`New message for ${entry.hash.slice(0, 7)}`}
+                      value={entry.message}
+                      rows={Math.min(6, Math.max(2, entry.message.split('\n').length))}
+                      onChange={(event) =>
+                        setEntries((old) =>
+                          old.map((item) =>
+                            item.hash === entry.hash ? { ...item, message: event.target.value } : item,
+                          ),
+                        )
+                      }
+                      aria-invalid={!entry.message.trim()}
+                      className="w-full basis-full rounded-md border border-surface bg-mantle px-2 py-1.5 text-sm outline-none focus:border-accent"
+                    />
+                  )}
                 </li>
               ))}
             </ol>
@@ -136,10 +175,26 @@ export function RebasePreview({ repo, base, onClose }: { repo: string; base: str
                 Keep at least one commit, and start with Pick or Reword before Squash or Fixup.
               </p>
             )}
-            <p className="mt-4 text-xs leading-relaxed text-sub">
-              Preview only. Applying this plan is not available yet. Reword messages and conflict handling must be
-              confirmed when execution is implemented.
-            </p>
+            {missingMessage && (
+              <p role="status" className="mt-3 text-sm text-warning">
+                Enter a message for every reworded commit.
+              </p>
+            )}
+            <div className="mt-5 flex flex-wrap items-center justify-end gap-2">
+              <p className="mr-auto text-xs text-sub">Squash keeps both messages; Fixup keeps only the earlier one.</p>
+              <button type="button" onClick={onClose} className="btn-ghost min-h-[36px] px-4 py-2">
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={invalid || missingMessage || unchanged}
+                title={unchanged ? 'Change at least one commit first' : undefined}
+                onClick={() => void start()}
+                className="btn-primary min-h-[36px] px-4 py-2"
+              >
+                Start rebase
+              </button>
+            </div>
           </>
         )}
       </div>
