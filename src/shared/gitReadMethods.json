@@ -1,5 +1,7 @@
 [
   "log",
+  "shallowInfo",
+  "bisectState",
   "status",
   "refs",
   "reflog",

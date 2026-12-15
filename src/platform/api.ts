@@ -113,6 +113,8 @@ export interface PlatformApi extends Record<GitMethodName, AnyAsync> {
     tokenStatus(kind: HostKind, host: string): Promise<boolean>;
     setToken(kind: HostKind, host: string, token: string | null): Promise<void>;
     request(request: HostRequest): Promise<HostResponse>;
+    /** Upload a file (GitLab only). Missing where the backend lacks it (Tauri). */
+    upload?(kind: HostKind, host: string, path: string, name: string, bytes: Uint8Array): Promise<HostResponse>;
     /** Open a page on the repository's own host in the browser. */
     open(kind: HostKind, host: string, url: string): Promise<void>;
     /** Verify a new token (then save it), or credentials the user explicitly chose to check. */

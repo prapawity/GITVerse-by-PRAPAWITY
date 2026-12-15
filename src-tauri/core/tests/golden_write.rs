@@ -288,7 +288,7 @@ scenario!(
     }
 );
 scenario!(s_revert, |r| { clean(&r) }, |g, p| git::revert(
-    &g, p, "HEAD^2"
+    &g, p, "HEAD^2", None
 )
 .await);
 scenario!(
@@ -771,3 +771,187 @@ scenario_b!(b_cloneRejectsRelativeDestination, |_g, _p, _h| git::clone(
     |_| {}
 )
 .await);
+
+// ---- revert merge, shallow history, bisect, interactive rebase ----
+scenario_b!(b_revertMergeNeedsParent, |r| { clean(&r) }, |g, p, _h| {
+    git::revert(&g, p, "HEAD", None).await
+});
+scenario_b!(b_revertMergeMainline, |r| { clean(&r) }, |g, p, _h| {
+    git::revert(&g, p, "HEAD", Some(1)).await
+});
+scenario_b!(
+    b_revertMergeRejectsBadParent,
+    |r| { clean(&r) },
+    |g, p, _h| git::revert(&g, p, "HEAD", Some(3)).await
+);
+scenario_b!(b_shallowInfo, |g, p, _h| git::shallow_info(&g, p).await);
+scenario_b!(b_deepenRejectsFullHistory, |g, p, _h| git::deepen(
+    &g, p, None
+)
+.await);
+scenario_b!(b_deepenRejectsBadDepth, |g, p, _h| git::deepen(
+    &g,
+    p,
+    Some(0)
+)
+.await);
+scenario_b!(b_bisectStart, |r| { clean(&r) }, |g, p, _h| async {
+    let output = git::bisect_action(
+        &g,
+        p,
+        git::BisectAction::Start,
+        Some("main"),
+        Some("v1.0.0"),
+    )
+    .await?;
+    Ok::<_, AppError>(json!({ "output": output, "state": git::bisect_state(&g, p).await? }))
+}
+.await);
+scenario_b!(
+    b_bisectFindsCulprit,
+    |r| {
+        clean(&r);
+        r.git(&["bisect", "start", "main", "v1.0.0", "--"]);
+    },
+    |g, p, _h| async {
+        for _ in 0..6 {
+            if git::bisect_state(&g, p)
+                .await?
+                .and_then(|s| s.culprit)
+                .is_some()
+            {
+                break;
+            }
+            git::bisect_action(&g, p, git::BisectAction::Bad, None, None).await?;
+        }
+        git::bisect_state(&g, p).await
+    }
+    .await
+);
+scenario_b!(
+    b_bisectReset,
+    |r| {
+        clean(&r);
+        r.git(&["bisect", "start", "main", "v1.0.0", "--"]);
+    },
+    |g, p, _h| async {
+        let output = git::bisect_action(&g, p, git::BisectAction::Reset, None, None).await?;
+        Ok::<_, AppError>(json!({ "output": output, "state": git::bisect_state(&g, p).await? }))
+    }
+    .await
+);
+scenario_b!(b_bisectRejectsMarkWhenIdle, |g, p, _h| git::bisect_action(
+    &g,
+    p,
+    git::BisectAction::Good,
+    None,
+    None
+)
+.await);
+scenario_b!(
+    b_bisectRejectsSecondStart,
+    |r| {
+        clean(&r);
+        r.git(&["bisect", "start", "main", "v1.0.0", "--"]);
+    },
+    |g, p, _h| git::bisect_action(
+        &g,
+        p,
+        git::BisectAction::Start,
+        Some("main"),
+        Some("v1.0.0")
+    )
+    .await
+);
+
+fn step(hash: &str, action: git::RebaseAction, message: Option<&str>) -> git::RebaseStep {
+    git::RebaseStep {
+        hash: hash.to_owned(),
+        action,
+        message: message.map(str::to_owned),
+    }
+}
+scenario_b!(
+    b_rebaseInteractive,
+    |r| {
+        with_origin(&r);
+        two_commits(&r);
+    },
+    |g, p, _h| {
+        let h = rev(p, &["origin/main", "HEAD", "HEAD~1", "HEAD"]);
+        git::rebase_interactive(
+            &g,
+            p,
+            &h[0],
+            &h[1],
+            &[
+                step(&h[3], git::RebaseAction::Reword, Some("Two, reworded")),
+                step(&h[2], git::RebaseAction::Fixup, None),
+            ],
+        )
+        .await
+    }
+);
+scenario_b!(
+    b_rebaseInteractiveDrop,
+    |r| {
+        with_origin(&r);
+        two_commits(&r);
+    },
+    |g, p, _h| {
+        let h = rev(p, &["origin/main", "HEAD", "HEAD~1", "HEAD"]);
+        git::rebase_interactive(
+            &g,
+            p,
+            &h[0],
+            &h[1],
+            &[
+                step(&h[2], git::RebaseAction::Pick, None),
+                step(&h[3], git::RebaseAction::Drop, None),
+            ],
+        )
+        .await
+    }
+);
+scenario_b!(
+    b_rebaseInteractiveRejectsStaleHead,
+    |r| {
+        with_origin(&r);
+        two_commits(&r);
+    },
+    |g, p, _h| {
+        let h = rev(p, &["origin/main", "HEAD~1", "HEAD"]);
+        git::rebase_interactive(
+            &g,
+            p,
+            &h[0],
+            &h[1],
+            &[
+                step(&h[1], git::RebaseAction::Pick, None),
+                step(&h[2], git::RebaseAction::Pick, None),
+            ],
+        )
+        .await
+    }
+);
+scenario_b!(
+    b_rebaseInteractiveRejectsLeadingSquash,
+    |r| {
+        with_origin(&r);
+        two_commits(&r);
+    },
+    |g, p, _h| {
+        let h = rev(p, &["origin/main", "HEAD", "HEAD~1", "HEAD"]);
+        git::rebase_interactive(
+            &g,
+            p,
+            &h[0],
+            &h[1],
+            &[
+                step(&h[2], git::RebaseAction::Squash, None),
+                step(&h[3], git::RebaseAction::Pick, None),
+            ],
+        )
+        .await
+    }
+);

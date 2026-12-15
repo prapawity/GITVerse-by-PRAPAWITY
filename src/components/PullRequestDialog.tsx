@@ -17,6 +17,7 @@ import { useRepo } from '../store/repoStore';
 import { useSettings } from '../store/settingsStore';
 import { desktopApi } from '../platform/api';
 import {
+  accountName,
   detectHostedRepo,
   HOST_KINDS,
   HOST_LABEL,
@@ -29,6 +30,8 @@ import {
 } from '../shared/pullRequests';
 import {
   aiPrompt,
+  canUpload,
+  uploadFile,
   commitList,
   compare,
   connectHost,
@@ -46,6 +49,7 @@ import {
   type Template,
 } from '../lib/pullRequests';
 import { askConfirm } from './Dialogs';
+import { MarkdownEditor } from './MarkdownEditor';
 
 const field =
   'w-full rounded-md border border-surface bg-crust px-3 py-2 outline-none transition-colors focus:border-accent';
@@ -164,6 +168,35 @@ export function PullRequestDialog({
       if (!entered) setConnection({ state: 'needed', tried: [] });
     }
   };
+  // reconnect silently with the token saved for this host (only that token: no other credential is probed)
+  useEffect(() => {
+    if (!hosted) return;
+    let active = true;
+    const api = desktopApi().hosting;
+    setConnection({ state: 'checking' });
+    void (async () => {
+      try {
+        if (await api.tokenStatus(hosted.kind, hosted.host)) {
+          const response = await api.request({ kind: hosted.kind, host: hosted.host, method: 'GET', path: '/user' });
+          if (active && response.status === 200) {
+            setConnection({
+              state: 'ok',
+              connected: true,
+              account: accountName(response.data) || 'signed in',
+              source: 'access token',
+            });
+            return;
+          }
+        }
+      } catch {
+        // offline or the host refused: fall back to asking
+      }
+      if (active) setConnection({ state: 'needed', tried: [] });
+    })();
+    return () => {
+      active = false;
+    };
+  }, [hosted]);
   // default branches once connected
   useEffect(() => {
     if (!hosted || !connected) return;
@@ -693,7 +726,7 @@ export function PullRequestDialog({
                       />
                     </div>
                   </label>
-                  <label className="block text-sm">
+                  <div className="block text-sm">
                     <span className="mb-1 flex items-center gap-2 text-sub">
                       <span className="flex-1">Description</span>
                       {mode === 'manual' && (commits?.length ?? 0) > 0 && (
@@ -710,19 +743,24 @@ export function PullRequestDialog({
                     <div
                       className={`relative ${aiPhase === 'reading' || aiPhase === 'examples' || aiPhase === 'writing' ? 'ai-shimmer' : ''}`}
                     >
-                      <textarea
+                      <MarkdownEditor
                         value={body}
-                        onChange={(e) => {
+                        onChange={(next) => {
                           touched.current.body = true;
-                          setBody(e.target.value);
+                          setBody(next);
                         }}
                         placeholder={`${noun} description (Markdown)`}
-                        rows={12}
-                        className={`${field} resize-y font-mono text-sm`}
                         disabled={aiBusy}
+                        upload={hosted && canUpload(hosted) ? (file) => uploadFile(hosted, file) : undefined}
+                        uploadHint={
+                          hosted?.kind === 'gitlab'
+                            ? 'attachments are not available in this build'
+                            : `attach files on ${hosted ? HOST_LABEL[hosted.kind] : 'the host'} after creating`
+                        }
+                        onError={setError}
                       />
                     </div>
-                  </label>
+                  </div>
                   <label className="flex items-center gap-2 text-sm">
                     <input type="checkbox" checked={draft} onChange={(e) => setDraft(e.target.checked)} />
                     Create as draft

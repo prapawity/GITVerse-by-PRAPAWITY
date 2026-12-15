@@ -207,6 +207,9 @@ export const useRepo = create<RepoState>((set, get) => {
     worktreeRemove: { label: 'Removing worktree…', fail: 'Could not remove the worktree' },
     worktreeLock: { label: 'Updating worktree…', fail: 'Could not change the worktree lock' },
     applyPatch: { label: 'Applying patch…', fail: 'Could not apply the patch', blocking: true },
+    rebaseInteractive: { label: 'Rebasing…', fail: 'Rebase failed', blocking: true },
+    bisectAction: { label: 'Bisecting…', fail: 'Bisect step failed', blocking: true },
+    deepen: { label: 'Fetching history…', fail: 'Could not fetch more history' },
   };
   const short = (h: unknown) => String(h).slice(0, 7);
   /** actions that Undo can reverse, with the name shown on the Undo button */
@@ -221,6 +224,7 @@ export const useRepo = create<RepoState>((set, get) => {
     opContinue: 'Continue',
     renameBranch: 'Rename branch',
     applyPatch: 'Apply patch',
+    rebaseInteractive: 'Rebase',
   };
   const KIND = { rebase: 'Rebase', merge: 'Merge', 'cherry-pick': 'Cherry-pick', revert: 'Revert' } as const;
   /** Success message for a finished action (null = say nothing). Read after the refresh, so it can look at fresh state. */
@@ -277,6 +281,12 @@ export const useRepo = create<RepoState>((set, get) => {
         return `Reverted ${short(args[0])}`;
       case 'rebaseOnto':
         return `Rebased onto ${short(args[0])}`;
+      case 'rebaseInteractive':
+        return 'Rebase finished';
+      case 'bisectAction':
+        return args[0] === 'reset' ? 'Bisect finished' : args[0] === 'start' ? 'Bisect started' : null;
+      case 'deepen':
+        return args[0] === null ? 'Fetched the full history' : `Fetched ${args[0]} more commits of history`;
       case 'merge':
         return `Merged ${args[0]}`;
       case 'deleteBranch':

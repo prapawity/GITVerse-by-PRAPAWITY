@@ -324,6 +324,96 @@ export const SCENARIOS: Record<string, Scenario> = {
     setup: clean,
     run: async (cwd) => git.rebasePreview(cwd, (await revParse(cwd, 'HEAD~1'))[0]),
   },
+  revertMergeNeedsParent: { setup: clean, run: (cwd) => git.revert(cwd, 'HEAD') },
+  revertMergeMainline: { setup: clean, run: (cwd) => git.revert(cwd, 'HEAD', 1) },
+  revertMergeRejectsBadParent: { setup: clean, run: (cwd) => git.revert(cwd, 'HEAD', 3) },
+  shallowInfo: { run: (cwd) => git.shallowInfo(cwd) },
+  deepenRejectsFullHistory: { run: (cwd) => git.deepen(cwd, null) },
+  deepenRejectsBadDepth: { run: (cwd) => git.deepen(cwd, 0) },
+  bisectStart: {
+    setup: clean,
+    run: async (cwd) => ({
+      output: await git.bisectAction(cwd, 'start', 'main', 'v1.0.0'),
+      state: await git.bisectState(cwd),
+    }),
+  },
+  bisectFindsCulprit: {
+    setup: async (raw) => {
+      await clean(raw);
+      await raw('bisect', 'start', 'main', 'v1.0.0', '--');
+    },
+    run: async (cwd) => {
+      for (let i = 0; i < 6 && !(await git.bisectState(cwd))?.culprit; i++) await git.bisectAction(cwd, 'bad');
+      return git.bisectState(cwd);
+    },
+  },
+  bisectReset: {
+    setup: async (raw) => {
+      await clean(raw);
+      await raw('bisect', 'start', 'main', 'v1.0.0', '--');
+    },
+    run: async (cwd) => ({ output: await git.bisectAction(cwd, 'reset'), state: await git.bisectState(cwd) }),
+  },
+  bisectRejectsMarkWhenIdle: { run: (cwd) => git.bisectAction(cwd, 'good') },
+  bisectRejectsSecondStart: {
+    setup: async (raw) => {
+      await clean(raw);
+      await raw('bisect', 'start', 'main', 'v1.0.0', '--');
+    },
+    run: (cwd) => git.bisectAction(cwd, 'start', 'main', 'v1.0.0'),
+  },
+  rebaseInteractive: {
+    setup: async (raw, cwd) => {
+      await withOrigin(raw, cwd);
+      await twoCommits(raw, cwd);
+    },
+    run: async (cwd) => {
+      const [base, head, one, two] = await revParse(cwd, 'origin/main', 'HEAD', 'HEAD~1', 'HEAD');
+      return git.rebaseInteractive(cwd, base, head, [
+        { hash: two, action: 'reword', message: 'Two, reworded' },
+        { hash: one, action: 'fixup' },
+      ]);
+    },
+  },
+  rebaseInteractiveDrop: {
+    setup: async (raw, cwd) => {
+      await withOrigin(raw, cwd);
+      await twoCommits(raw, cwd);
+    },
+    run: async (cwd) => {
+      const [base, head, one, two] = await revParse(cwd, 'origin/main', 'HEAD', 'HEAD~1', 'HEAD');
+      return git.rebaseInteractive(cwd, base, head, [
+        { hash: one, action: 'pick' },
+        { hash: two, action: 'drop' },
+      ]);
+    },
+  },
+  rebaseInteractiveRejectsStaleHead: {
+    setup: async (raw, cwd) => {
+      await withOrigin(raw, cwd);
+      await twoCommits(raw, cwd);
+    },
+    run: async (cwd) => {
+      const [base, one, two] = await revParse(cwd, 'origin/main', 'HEAD~1', 'HEAD');
+      return git.rebaseInteractive(cwd, base, one, [
+        { hash: one, action: 'pick' },
+        { hash: two, action: 'pick' },
+      ]);
+    },
+  },
+  rebaseInteractiveRejectsLeadingSquash: {
+    setup: async (raw, cwd) => {
+      await withOrigin(raw, cwd);
+      await twoCommits(raw, cwd);
+    },
+    run: async (cwd) => {
+      const [base, head, one, two] = await revParse(cwd, 'origin/main', 'HEAD', 'HEAD~1', 'HEAD');
+      return git.rebaseInteractive(cwd, base, head, [
+        { hash: one, action: 'squash' },
+        { hash: two, action: 'pick' },
+      ]);
+    },
+  },
   fileBlobAt: { run: (cwd) => git.fileBlobAt(cwd, 'v1.0.0', 'app.txt') },
   workingFileBlob: { run: (cwd) => git.workingFileBlob(cwd, 'app.txt') },
   workingFileBlobRejectsEscape: { run: (cwd) => git.workingFileBlob(cwd, '../outside.txt') },

@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { ChevronRight } from 'lucide-react';
 import { createPortal } from 'react-dom';
-import { askConfirm, askFlow, askText } from './Dialogs';
+import { askChoice, askConfirm, askFlow, askText } from './Dialogs';
+import { bisect, useBisect } from '../lib/bisect';
 import { useRepo } from '../store/repoStore';
 import { checkoutRemoteWithSparseRecovery } from '../lib/checkoutRemoteFlow';
 import { groupRefs } from '../lib/refGroups';
@@ -31,7 +32,7 @@ const commitLink = (base: string, hash: string) =>
 type Item = { label: string; run?: () => void; danger?: boolean; sub?: Item[]; blocked?: boolean } | '-';
 
 /** Commands that move HEAD or rewrite history cannot run while a merge, rebase, cherry-pick or revert is in progress. */
-const BUSY = /^(Checkout|Cherry pick|Rebase|Reset|Revert|Squash|Merge|Fast-forward|Pull)\b/;
+const BUSY = /^(Checkout|Cherry pick|Rebase|Reset|Revert|Squash|Merge|Fast-forward|Pull|Bisect from)\b/;
 const BUSY_HINT = 'Finish or abort the current Git operation first';
 
 export function CommitMenu({
@@ -67,7 +68,28 @@ export function CommitMenu({
     setFlyout({ top: rect.top - 6, left: Math.max(8, left) });
   };
   const short = hash.slice(0, 7);
-
+  const bisecting = useBisect((s) => s.state);
+  const commitOf = (h: string) => graph.rows.find((row) => row.commit.hash === h)?.commit;
+  const revertCommit = async () => {
+    const parents = commitOf(hash)?.parents ?? [];
+    if (parents.length < 2) return exec('revert', hash);
+    const describe = (parent: string, index: number) => {
+      const commit = commitOf(parent);
+      const branch = groupRefs(commit?.refs ?? []).find((group) => group.ref.kind !== 'tag')?.ref.name;
+      return {
+        value: String(index + 1),
+        label: `${index === 0 ? 'Keep the line it was merged into' : 'Keep the merged-in line'}: ${parent.slice(0, 7)}${branch ? ` (${branch})` : ''}`,
+        detail: commit?.subject ?? 'Not loaded in the graph',
+      };
+    };
+    const choice = await askChoice(
+      'Revert merge commit',
+      `${short} is a merge. A revert undoes what one side brought in, so choose the parent whose history stays. Usually that is the first one: the branch the work was merged into.`,
+      parents.map(describe),
+      'Revert merge',
+    );
+    if (choice) await exec('revert', hash, Number(choice));
+  };
   const attempt = (fn: () => Promise<void>) => async () => {
     try {
       await fn();
@@ -80,6 +102,23 @@ export function CommitMenu({
     async () => {
       if (await askConfirm(title, msg, { label, danger })) run();
     };
+  const bisectItems: Item[] = bisecting
+    ? [
+        { label: `Bisect: mark ${short} as good`, run: () => void bisect('good', hash) },
+        { label: `Bisect: mark ${short} as bad`, run: () => void bisect('bad', hash) },
+        { label: `Bisect: skip ${short}`, run: () => void bisect('skip', hash) },
+      ]
+    : [
+        {
+          label: 'Bisect from here…',
+          run: sure(
+            'Find the commit that introduced a problem',
+            `Treat ${short} as good (works) and ${current || 'HEAD'} as bad (broken)? Git checks out commits in between one at a time; you mark each as good or bad until the first bad commit is found. Your branch is restored when you stop.`,
+            'Start bisect',
+            () => void bisect('start', 'HEAD', hash),
+          ),
+        },
+      ];
 
   const commitRefs = graph.rows.find((row) => row.commit.hash === hash)?.commit.refs ?? [];
   const displayed = groupRefs(commitRefs).find((group) => group.ref.current) ?? groupRefs(commitRefs)[0];
@@ -477,7 +516,9 @@ export function CommitMenu({
             },
           ],
         },
-        { label: 'Revert commit', danger: true, run: () => exec('revert', hash) },
+        { label: 'Revert commit', danger: true, run: () => void revertCommit() },
+        '-',
+        ...bisectItems,
       ];
 
   const W = Math.min(390, window.innerWidth - 16);

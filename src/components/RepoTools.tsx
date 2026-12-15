@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Boxes, Code2, FileUp, HardDrive, Loader2, Package, Wrench } from 'lucide-react';
+import { Boxes, Code2, FileUp, HardDrive, History, Loader2, Package, Wrench } from 'lucide-react';
 import { desktopApi } from '../platform/api';
 import { useRepo } from '../store/repoStore';
 import { askConfirm } from './Dialogs';
@@ -29,6 +29,7 @@ export function RepoTools({ repoPath }: { repoPath: string }) {
   const [lfs, setLfs] = useState<Lfs | null>(null);
   const [subs, setSubs] = useState<Submodule[] | null>(null);
   const [editors, setEditors] = useState<{ id: string; name: string }[]>([]);
+  const [shallow, setShallow] = useState(false);
   const [pattern, setPattern] = useState('');
   const [busy, setBusy] = useState('');
   const [note, setNote] = useState('');
@@ -47,6 +48,10 @@ export function RepoTools({ repoPath }: { repoPath: string }) {
       .submodules(repoPath)
       .then((v: Submodule[]) => active && setSubs(v))
       .catch(() => active && setSubs([]));
+    void api
+      .shallowInfo(repoPath)
+      .then((v: { shallow: boolean }) => active && setShallow(v.shallow))
+      .catch(() => active && setShallow(false));
     void api
       .editors()
       .then((v) => active && setEditors(v))
@@ -110,6 +115,34 @@ export function RepoTools({ repoPath }: { repoPath: string }) {
           <p className="mt-2 text-xs text-sub">No supported editor (VS Code, Cursor, JetBrains, Xcode, Zed…) found.</p>
         )}
       </section>
+
+      {shallow && (
+        <section className={card} aria-labelledby="tools-history">
+          <h3 id="tools-history" className={heading}>
+            <History size={15} aria-hidden /> History
+          </h3>
+          <p className="mt-1 text-xs text-sub">
+            This is a shallow clone: older commits were not downloaded, so the graph, blame and file history stop early.
+          </p>
+          <div className="mt-2 flex flex-wrap gap-1.5">
+            <button
+              disabled={!!busy}
+              onClick={() => void run('history', () => exec('deepen', 100))}
+              className="btn-secondary px-2.5 py-1 text-xs"
+            >
+              Fetch 100 more commits
+            </button>
+            <button
+              disabled={!!busy}
+              onClick={() => void run('history', () => exec('deepen', null))}
+              className="btn-secondary flex items-center gap-1.5 px-2.5 py-1 text-xs"
+            >
+              {busy === 'history' && <Loader2 size={12} className="animate-spin" aria-hidden />}
+              Fetch full history
+            </button>
+          </div>
+        </section>
+      )}
 
       <section className={card} aria-labelledby="tools-lfs">
         <h3 id="tools-lfs" className={heading}>
