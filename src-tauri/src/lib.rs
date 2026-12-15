@@ -227,6 +227,7 @@ pub fn run() {
             ai_commands::hosting_token_status,
             ai_commands::hosting_set_token,
             ai_commands::hosting_request,
+            ai_commands::hosting_upload,
             ai_commands::hosting_open,
             ai_commands::hosting_connect,
             ai_commands::ai_resolve_conflict,
