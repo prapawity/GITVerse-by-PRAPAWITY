@@ -135,7 +135,73 @@ pub async fn request(secrets: &dyn SecretStore, r: HostRequest) -> Result<HostRe
     send(&r, token.as_deref()).await
 }
 
+/// Largest file `upload` accepts, matching the Electron side.
+pub const MAX_UPLOAD: usize = 100 * 1024 * 1024;
+
+/// Upload a file for a GitLab description (`POST /projects/:id/uploads`); returns GitLab's JSON.
+pub async fn upload(
+    secrets: &dyn SecretStore,
+    kind: HostKind,
+    host: &str,
+    path: &str,
+    name: &str,
+    bytes: Vec<u8>,
+) -> Result<HostResponse> {
+    let r = HostRequest {
+        kind,
+        host: host.to_string(),
+        method: "POST".into(),
+        path: path.to_string(),
+        body: None,
+    };
+    check_request(&r)?;
+    if !upload_path_allowed(kind, path) {
+        return Err(AppError::Invalid("Uploads are GitLab-only.".into()));
+    }
+    if bytes.len() > MAX_UPLOAD {
+        return Err(AppError::Invalid("File is too large (100 MB max).".into()));
+    }
+    let token = secrets.get(&token_key(kind, host));
+    send_with(&r, token.as_deref(), Some((upload_name(name), bytes))).await
+}
+
+fn upload_path_allowed(kind: HostKind, path: &str) -> bool {
+    kind == HostKind::Gitlab
+        && path
+            .strip_prefix("/projects/")
+            .and_then(|rest| rest.strip_suffix("/uploads"))
+            .is_some_and(|id| !id.is_empty() && !id.contains(['/', '?']))
+}
+
+fn upload_name(name: &str) -> String {
+    let clean: String = name
+        .chars()
+        .map(|c| {
+            if matches!(c, '\\' | '/' | '\r' | '\n' | '"') {
+                '_'
+            } else {
+                c
+            }
+        })
+        .take(200)
+        .collect();
+    if clean.is_empty() {
+        "file".into()
+    } else {
+        clean
+    }
+}
+
 async fn send(r: &HostRequest, token: Option<&str>) -> Result<HostResponse> {
+    send_with(r, token, None).await
+}
+
+async fn send_with(
+    r: &HostRequest,
+    token: Option<&str>,
+    file: Option<(String, Vec<u8>)>,
+) -> Result<HostResponse> {
+    let is_upload = file.is_some();
     // verify certificates with the OS (Keychain / Windows store / system CAs), so company GitLab
     // servers signed by an internal CA work like they do in the browser
     let tls = {
@@ -159,7 +225,7 @@ async fn send(r: &HostRequest, token: Option<&str>) -> Result<HostResponse> {
                 attempt.stop()
             }
         }))
-        .timeout(Duration::from_secs(30))
+        .timeout(Duration::from_secs(if is_upload { 300 } else { 30 }))
         .user_agent("GITVerse")
         .build()
         .map_err(|e| AppError::Invalid(e.to_string()))?;
@@ -190,7 +256,10 @@ async fn send(r: &HostRequest, token: Option<&str>) -> Result<HostResponse> {
             _ => req.header("Authorization", format!("Bearer {token}")),
         };
     }
-    if let Some(body) = &r.body {
+    if let Some((name, bytes)) = file {
+        let part = reqwest::multipart::Part::bytes(bytes).file_name(name);
+        req = req.multipart(reqwest::multipart::Form::new().part("file", part));
+    } else if let Some(body) = &r.body {
         req = req.json(body);
     }
     let response = req.send().await.map_err(|e| {
@@ -475,6 +544,26 @@ mod tests {
             token_key(HostKind::Gitlab, "GitLab.com"),
             "hosting.token.gitlab.gitlab.com"
         );
+    }
+
+    #[test]
+    fn uploads_only_to_a_gitlab_project() {
+        assert!(upload_path_allowed(
+            HostKind::Gitlab,
+            "/projects/a%2Fb/uploads"
+        ));
+        assert!(!upload_path_allowed(
+            HostKind::Github,
+            "/projects/a%2Fb/uploads"
+        ));
+        assert!(!upload_path_allowed(
+            HostKind::Gitlab,
+            "/projects/a/b/uploads"
+        ));
+        assert!(!upload_path_allowed(HostKind::Gitlab, "/projects//uploads"));
+        assert!(!upload_path_allowed(HostKind::Gitlab, "/user"));
+        assert_eq!(upload_name("a/b\"c.png"), "a_b_c.png");
+        assert_eq!(upload_name(""), "file");
     }
 
     #[test]
