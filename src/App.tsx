@@ -141,6 +141,9 @@ function ToolBtn({
   );
 }
 
+/** A drag over an open modal dialog belongs to that dialog, not to the folder drop. */
+const inModal = (target: EventTarget) => target instanceof Element && !!target.closest('[aria-modal="true"]');
+
 export default function App() {
   const {
     repoPath,
@@ -1252,6 +1255,7 @@ export default function App() {
         setGroupMenu(null);
       }}
       onDragEnter={(e) => {
+        if (inModal(e.target)) return;
         if (!draggedTab.current && e.dataTransfer.types.includes('Files')) {
           e.preventDefault();
           dragDepth.current++;
@@ -1259,12 +1263,14 @@ export default function App() {
         }
       }}
       onDragOver={(e) => {
+        if (inModal(e.target)) return;
         if (!draggedTab.current && e.dataTransfer.types.includes('Files')) {
           e.preventDefault();
           e.dataTransfer.dropEffect = 'copy';
         }
       }}
       onDragLeave={(e) => {
+        if (inModal(e.target)) return;
         e.preventDefault();
         if (--dragDepth.current <= 0) {
           dragDepth.current = 0;
@@ -1272,6 +1278,10 @@ export default function App() {
         }
       }}
       onDrop={(e) => {
+        if (inModal(e.target)) {
+          e.preventDefault(); // never let a stray file drop navigate the window
+          return;
+        }
         if (!draggedTab.current && e.dataTransfer.types.includes('Files')) void dropFolders(e);
       }}
     >

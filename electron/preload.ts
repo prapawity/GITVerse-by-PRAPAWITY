@@ -156,6 +156,8 @@ const sub = <T extends unknown[]>(ch: string, cb: (...a: T) => void) => {
   setToken: (kind: string, host: string, token: string | null) =>
     ipcRenderer.invoke('hosting:setToken', kind, host, token),
   request: (request: unknown) => ipcRenderer.invoke('hosting:request', request),
+  upload: (kind: string, host: string, path: string, name: string, bytes: Uint8Array) =>
+    ipcRenderer.invoke('hosting:upload', kind, host, path, name, bytes),
   open: (kind: string, host: string, url: string) => ipcRenderer.invoke('hosting:open', kind, host, url),
   connect: (kind: string, host: string, options?: unknown) =>
     ipcRenderer.invoke('hosting:connect', kind, host, options),
