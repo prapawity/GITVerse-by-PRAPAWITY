@@ -10,16 +10,16 @@
 
 ## Phases
 
-| Phase       | งาน                                                                                                                     | ออกเมื่อ (Exit criteria)                                    | ประมาณ        |
-| ----------- | ----------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------- | ------------- |
-| 0 Prep      | Tech-debt #1 #2 #4 (adapter + fixtures)                                                                                 | stores ไม่เรียก `window.gitApi` ตรง; fixture tests ผ่าน     | 1–1.5 สัปดาห์ |
-| 1 Shell     | `npm create tauri-app` เข้าโปรเจกต์ (`src-tauri/`), ใช้ Vite เดิม, adapter `tauri.ts`, `state`, `app:*` (dialog/opener) | แอปเปิดได้, เลือก repo ได้ บน Win/macOS/Linux               | 1 สัปดาห์     |
-| 2 Git read  | GitRunner + status/log/diff/branches/refs/stash list/reflog + repo scan                                                 | fixture parity 100%, graph แสดงเหมือน Electron              | 2 สัปดาห์     |
-| 3 Git write | commit/stage/discard/merge/rebase/cherry-pick/squash/stash/tag/push/clone + token/SSH                                   | test discard/stash/history เดิม port แล้วผ่าน               | 2 สัปดาห์     |
-| 4 Terminal  | portable-pty                                                                                                            | `terminal-pty-smoke` เวอร์ชัน Rust ผ่านทั้ง 3 OS            | 0.5 สัปดาห์   |
-| 5 AI        | Claude, OpenAI (+OAuth), keyring, tool loop; Copilot sidecar                                                            | streaming + tool call + abort ทำงาน, secret อยู่ใน keychain | 2 สัปดาห์     |
-| 6 Release   | updater + signing (Apple notarize, Windows code sign) + CI matrix ใหม่ + THIRD_PARTY_NOTICES (cargo-about)              | ติดตั้ง/อัปเดตอัตโนมัติจาก beta → beta ได้                  | 1 สัปดาห์     |
-| 7 Cutover   | beta คู่ขนาน 2–4 สัปดาห์ แล้วลบ `electron/`, deps Electron                                                              | ไม่มี P1 bug เปิดอยู่                                       | —             |
+| Phase       | งาน                                                                                                                 | ออกเมื่อ (Exit criteria)                                    | ประมาณ      |
+| ----------- | ------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------- | ----------- |
+| 0 Prep      | Tech-debt #1 #2 #4 (adapter + fixtures)                                                                             | stores ไม่เรียก `window.gitApi` ตรง; fixture tests ผ่าน      | 1–1.5 สัปดาห์ |
+| 1 Shell     | `npm create tauri-app` เข้าโปรเจกต์ (`src-tauri/`), ใช้ Vite เดิม, adapter `tauri.ts`, `state`, `app:*` (dialog/opener) | แอปเปิดได้, เลือก repo ได้ บน Win/macOS/Linux                 | 1 สัปดาห์     |
+| 2 Git read  | GitRunner + status/log/diff/branches/refs/stash list/reflog + repo scan                                             | fixture parity 100%, graph แสดงเหมือน Electron             | 2 สัปดาห์     |
+| 3 Git write | commit/stage/discard/merge/rebase/cherry-pick/squash/stash/tag/push/clone + token/SSH                               | test discard/stash/history เดิม port แล้วผ่าน                | 2 สัปดาห์     |
+| 4 Terminal  | portable-pty                                                                                                        | `terminal-pty-smoke` เวอร์ชัน Rust ผ่านทั้ง 3 OS               | 0.5 สัปดาห์   |
+| 5 AI        | Claude, OpenAI (+OAuth), keyring, tool loop; Copilot sidecar                                                        | streaming + tool call + abort ทำงาน, secret อยู่ใน keychain | 2 สัปดาห์     |
+| 6 Release   | updater + signing (Apple notarize, Windows code sign) + CI matrix ใหม่ + THIRD_PARTY_NOTICES (cargo-about)           | ติดตั้ง/อัปเดตอัตโนมัติจาก beta → beta ได้                        | 1 สัปดาห์     |
+| 7 Cutover   | beta คู่ขนาน 2–4 สัปดาห์ แล้วลบ `electron/`, deps Electron                                                               | ไม่มี P1 bug เปิดอยู่                                          | —           |
 
 **รวมประมาณ 9–11 สัปดาห์** (1 คน full-time, มีพื้น Rust)
 
@@ -36,18 +36,18 @@
 | `electron-updater`                      | `tauri-plugin-updater`                       |
 | `app.getPath('userData')`               | `app.path().app_data_dir()`                  |
 | `@anthropic-ai/sdk`, OpenAI             | `reqwest` + SSE                              |
-| `@github/copilot-sdk`                   | Node sidecar (ชั่วคราว)                      |
+| `@github/copilot-sdk`                   | Node sidecar (ชั่วคราว)                        |
 | `electron-builder.yml`                  | `tauri.conf.json` bundle                     |
 
 ## ความเสี่ยงและทางรับมือ
 
-| Risk                                      | Mitigation                                                            |
-| ----------------------------------------- | --------------------------------------------------------------------- |
-| CSS/JS ต่างกันใน WKWebView/WebKitGTK      | ทดสอบ UI ทุก PR บน 3 OS ใน CI; หลีกเลี่ยง API เฉพาะ Chromium          |
-| ผู้ใช้เดิมเสีย API key/sign-in            | แจ้งใน release notes + หน้าจอ re-auth ครั้งแรก                        |
+| Risk                                | Mitigation                                                   |
+| ----------------------------------- | ------------------------------------------------------------ |
+| CSS/JS ต่างกันใน WKWebView/WebKitGTK  | ทดสอบ UI ทุก PR บน 3 OS ใน CI; หลีกเลี่ยง API เฉพาะ Chromium     |
+| ผู้ใช้เดิมเสีย API key/sign-in           | แจ้งใน release notes + หน้าจอ re-auth ครั้งแรก                   |
 | ผู้ใช้ Electron ไม่ได้รับ update ไป Tauri | ออก Electron เวอร์ชันสุดท้ายที่ชี้ไปดาวน์โหลด Tauri installer         |
-| Copilot sidecar เพิ่มขนาด                 | bundle Node SEA เฉพาะเมื่อเปิดใช้ Copilot หรือดาวน์โหลดตอนใช้ครั้งแรก |
-| ทีมไม่คุ้น Rust                           | Phase 2 เป็นงาน pure parsing — เหมาะเป็นจุดเริ่มเรียน                 |
+| Copilot sidecar เพิ่มขนาด             | bundle Node SEA เฉพาะเมื่อเปิดใช้ Copilot หรือดาวน์โหลดตอนใช้ครั้งแรก |
+| ทีมไม่คุ้น Rust                         | Phase 2 เป็นงาน pure parsing — เหมาะเป็นจุดเริ่มเรียน              |
 
 ## Rollback
 

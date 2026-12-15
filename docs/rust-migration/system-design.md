@@ -83,8 +83,8 @@ impl GitRunner {
 ## 5. Trade-offs ที่ต้อง revisit
 
 | Decision          | เมื่อไหร่ควร revisit                                    |
-| ----------------- | ------------------------------------------------------- |
+| ----------------- | ---------------------------------------------------- |
 | git CLI แทน `gix` | ถ้า log/graph ของ repo ใหญ่ (>100k commits) ช้า         |
-| Copilot sidecar   | เมื่อมี Rust SDK หรือ protocol นิ่ง                     |
+| Copilot sidecar   | เมื่อมี Rust SDK หรือ protocol นิ่ง                        |
 | JSON state file   | ถ้า state ใหญ่/ต้อง query → SQLite (`tauri-plugin-sql`) |
-| ไม่ใส่ Chromium   | ถ้าเจอ bug WebKitGTK บน Linux หนัก ๆ                    |
+| ไม่ใส่ Chromium     | ถ้าเจอ bug WebKitGTK บน Linux หนัก ๆ                   |

@@ -2,18 +2,18 @@
 
 Priority = (Impact + Risk) × (6 − Effort)
 
-| #   | Item                                                                                                                                                           | Type         | I   | R   | E   | Score  |
-| --- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------ | --- | --- | --- | ------ |
+| #   | Item                                                                                                                                                     | Type         | I   | R   | E   | Score  |
+| --- | -------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------ | --- | --- | --- | ------ |
 | 1   | IPC contract ไม่มี schema เดียว — `preload.ts` (45 methods) + `src/shared/types.ts` + handler sync กันด้วยมือ, git handlers register แบบ `any[]` (main.ts:106) | Architecture | 5   | 5   | 2   | **40** |
-| 2   | Renderer อ้าง `window.gitApi` ตรงๆ หลายจุด ไม่มี platform adapter                                                                                              | Architecture | 4   | 4   | 2   | **32** |
-| 3   | `git.ts` 1,458 LOC ไฟล์เดียว รวม exec + parsing + business logic                                                                                               | Code         | 4   | 4   | 3   | **24** |
+| 2   | Renderer อ้าง `window.gitApi` ตรงๆ หลายจุด ไม่มี platform adapter                                                                                            | Architecture | 4   | 4   | 2   | **32** |
+| 3   | `git.ts` 1,458 LOC ไฟล์เดียว รวม exec + parsing + business logic                                                                                           | Code         | 4   | 4   | 3   | **24** |
 | 4   | ไม่มี golden-output test ของ parser (log/status/stash) ที่ Rust จะต้องเทียบ                                                                                    | Test         | 4   | 5   | 2   | **36** |
 | 5   | Secrets ผูกกับ Electron `safeStorage` — ย้ายข้าม runtime ไม่ได้                                                                                                | Architecture | 3   | 4   | 2   | **28** |
-| 6   | `App.tsx` 1,398 LOC และ `Settings.tsx` 1,020 LOC                                                                                                               | Code         | 3   | 2   | 3   | 15     |
-| 7   | Copilot ผูกกับ Node SDK (`@github/copilot-sdk`)                                                                                                                | Dependency   | 3   | 4   | 4   | 14     |
+| 6   | `App.tsx` 1,398 LOC และ `Settings.tsx` 1,020 LOC                                                                                                         | Code         | 3   | 2   | 3   | 15     |
+| 7   | Copilot ผูกกับ Node SDK (`@github/copilot-sdk`)                                                                                                            | Dependency   | 3   | 4   | 4   | 14     |
 | 8   | Smoke test (`smoke-electron.cjs`) ผูกกับ Electron, ไม่มี E2E ที่ runtime-agnostic                                                                              | Test         | 3   | 4   | 3   | 21     |
-| 9   | `release/` มีโฟลเดอร์ QA/review build เก่ากองอยู่ในรีโป, `dist*` อยู่ใน working tree                                                                           | Infra        | 1   | 1   | 1   | 10     |
-| 10  | Updater logic ผูก `electron-updater` + dialog ใน `main.ts` ปนกับ IPC                                                                                           | Code         | 2   | 3   | 2   | 20     |
+| 9   | `release/` มีโฟลเดอร์ QA/review build เก่ากองอยู่ในรีโป, `dist*` อยู่ใน working tree                                                                             | Infra        | 1   | 1   | 1   | 10     |
+| 10  | Updater logic ผูก `electron-updater` + dialog ใน `main.ts` ปนกับ IPC                                                                                       | Code         | 2   | 3   | 2   | 20     |
 
 ## Remediation plan (ทำควบคู่กับ feature)
 

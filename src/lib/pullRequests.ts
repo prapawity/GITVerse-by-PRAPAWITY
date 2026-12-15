@@ -700,3 +700,20 @@ export function issueFromBranch(branch: string): number | null {
 }
 
 export const ISSUES_CHANGED = 'gitverse:issues-changed';
+
+/** Whether descriptions on this host can take attached files from the app. */
+export const canUpload = (repo: HostedRepo | null) => repo?.kind === 'gitlab' && !!desktopApi().hosting.upload;
+
+/** Upload a file to GitLab and return the Markdown that embeds it. */
+export async function uploadFile(repo: HostedRepo, file: File): Promise<string> {
+  const upload = desktopApi().hosting.upload;
+  if (repo.kind !== 'gitlab' || !upload) throw new Error('Attaching files is supported for GitLab only.');
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  const response = await upload(repo.kind, repo.host, `${project(repo)}/uploads`, file.name || 'pasted', bytes);
+  if (response.status >= 400)
+    throw new HostError(`${repo.host} (${response.status}): ${errorText(response.data)}`, response.status);
+  const data = response.data as { markdown?: string; url?: string; alt?: string };
+  if (data.markdown) return data.markdown;
+  if (data.url) return `${file.type.startsWith('image/') ? '!' : ''}[${data.alt ?? file.name}](${data.url})`;
+  throw new Error('GitLab did not return a link for the upload.');
+}

@@ -19,9 +19,11 @@ import {
   webUrlAllowed,
 } from '../src/shared/pullRequests';
 
-async function send(request: HostRequest, token: string | null): Promise<HostResponse> {
+const MAX_UPLOAD = 100 * 1024 * 1024;
+
+async function send(request: HostRequest, token: string | null, form?: FormData): Promise<HostResponse> {
   const headers = authHeaders(request.kind, token);
-  if (request.body !== undefined) headers['Content-Type'] = 'application/json';
+  if (request.body !== undefined && !form) headers['Content-Type'] = 'application/json';
   const base = apiBase(request.kind, request.host);
   const origin = new URL(base).origin;
   let url = base + request.path;
@@ -33,9 +35,9 @@ async function send(request: HostRequest, token: string | null): Promise<HostRes
       .fetch(url, {
         method: request.method,
         headers,
-        body: request.body === undefined ? undefined : JSON.stringify(request.body),
+        body: form ?? (request.body === undefined ? undefined : JSON.stringify(request.body)),
         redirect: 'manual',
-        signal: AbortSignal.timeout(30_000),
+        signal: AbortSignal.timeout(form ? 300_000 : 30_000),
       })
       .catch((error: Error & { cause?: { code?: string; message?: string } }) => {
         const cause = error.cause?.code ?? error.cause?.message;
@@ -181,4 +183,25 @@ export function registerHosting() {
     if (problem) throw new Error(problem);
     return send(request, readSecret(hostTokenKey(request.kind, request.host)));
   });
+  /** Upload a file for a GitLab description (POST /projects/:id/uploads); returns GitLab's JSON. */
+  ipcMain.handle(
+    'hosting:upload',
+    async (_e, kind: HostKind, host: string, path: string, name: string, bytes: Uint8Array): Promise<HostResponse> => {
+      const request: HostRequest = { kind, host, method: 'POST', path };
+      const problem = checkRequest(request);
+      if (problem) throw new Error(problem);
+      if (kind !== 'gitlab' || !/^\/projects\/[^/?]+\/uploads$/.test(path)) throw new Error('Uploads are GitLab-only.');
+      if (!(bytes instanceof Uint8Array) || bytes.byteLength > MAX_UPLOAD)
+        throw new Error('File is too large (100 MB max).');
+      const form = new FormData();
+      form.append(
+        'file',
+        new Blob([new Uint8Array(bytes)]),
+        String(name)
+          .replace(/[\\/\r\n"]/g, '_')
+          .slice(0, 200) || 'file',
+      );
+      return send(request, readSecret(hostTokenKey(kind, host)), form);
+    },
+  );
 }
