@@ -1513,7 +1513,7 @@ dependencies = [
 
 [[package]]
 name = "gitverse-by-prapawity"
-version = "1.0.7"
+version = "1.0.8"
 dependencies = [
  "gitverse-core",
  "hex",
