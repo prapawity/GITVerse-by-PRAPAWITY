@@ -10,6 +10,7 @@ import { listen } from '@tauri-apps/api/event';
 import { getCurrentWebview } from '@tauri-apps/api/webview';
 import { GIT_METHODS } from '../shared/gitMethods';
 import type { AnyAsync, PlatformApi } from './api';
+import type { HostResponse } from '../shared/pullRequests';
 
 type RustError = { kind?: string; message?: string };
 
@@ -170,6 +171,18 @@ export async function createTauriApi(): Promise<PlatformApi> {
       tokenStatus: (kind, host) => call<boolean>('hosting_token_status', { kind, host }),
       setToken: (kind, host, token) => call<void>('hosting_set_token', { kind, host, token }),
       request: (request) => call('hosting_request', { request }),
+      // raw bytes as the body; the target in headers (percent-encoded: headers are ASCII)
+      upload: (kind, host, path, name, bytes) =>
+        invoke<HostResponse>('hosting_upload', bytes, {
+          headers: {
+            'x-kind': kind,
+            'x-host': encodeURIComponent(host),
+            'x-path': encodeURIComponent(path),
+            'x-name': encodeURIComponent(name),
+          },
+        }).catch((raw: unknown) => {
+          throw toError(raw);
+        }),
       open: (kind, host, url) => call<void>('hosting_open', { kind, host, url }),
       connect: (kind, host, options) =>
         call('hosting_connect', {

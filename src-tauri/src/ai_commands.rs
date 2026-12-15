@@ -452,6 +452,43 @@ pub async fn hosting_connect(
     hosting::connect(app.secrets.as_ref(), kind, &host, token).await
 }
 
+/// Upload a file to GitLab. The body is the raw file; the target travels in headers so the
+/// bytes never pass through JSON.
+#[tauri::command]
+pub async fn hosting_upload(
+    app: tauri::State<'_, AppState>,
+    request: tauri::ipc::Request<'_>,
+) -> Result<hosting::HostResponse, gitverse_core::AppError> {
+    let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
+        return Err(gitverse_core::AppError::Invalid(
+            "Expected the file bytes.".into(),
+        ));
+    };
+    let header = |name: &str| -> Result<String, gitverse_core::AppError> {
+        let raw = request
+            .headers()
+            .get(name)
+            .and_then(|v| v.to_str().ok())
+            .ok_or_else(|| gitverse_core::AppError::Invalid(format!("Missing {name}.")))?;
+        percent_encoding::percent_decode_str(raw)
+            .decode_utf8()
+            .map(|v| v.into_owned())
+            .map_err(|e| gitverse_core::AppError::Invalid(e.to_string()))
+    };
+    let kind: hosting::HostKind =
+        serde_json::from_value(serde_json::Value::String(header("x-kind")?))
+            .map_err(|e| gitverse_core::AppError::Invalid(e.to_string()))?;
+    hosting::upload(
+        app.secrets.as_ref(),
+        kind,
+        &header("x-host")?,
+        &header("x-path")?,
+        &header("x-name")?,
+        bytes.clone(),
+    )
+    .await
+}
+
 #[tauri::command]
 pub async fn hosting_request(
     app: tauri::State<'_, AppState>,
