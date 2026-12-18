@@ -40,7 +40,7 @@
     "test:rust": "cargo test --manifest-path src-tauri/Cargo.toml --workspace"
   },
   "dependencies": {
-    "@anthropic-ai/sdk": "^1.20.0",
+    "@anthropic-ai/sdk": "^1.21.0",
     "@github/copilot-sdk": "^1.0.30",
     "@tauri-apps/api": "^2.12.5",
     "@xterm/addon-fit": "^0.11.0",
